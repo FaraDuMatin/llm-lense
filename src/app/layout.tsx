@@ -13,7 +13,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LLM Lens - LLMO Audit Tool",
+  title: "LLM Lens",
   description: "Optimize your website for AI discoverability and LLM recommendations",
 };
 

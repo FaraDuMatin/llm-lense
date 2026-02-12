@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
     }
 
     const markdown = scrapeResult.markdown;
+    const metadata = scrapeResult.metadata || {};
 
     // Sanitize: limit content length for LLM
     const sanitizedMarkdown = markdown.slice(0, 50000);
@@ -85,12 +86,22 @@ export async function POST(request: NextRequest) {
 
     const prompt = `${LLM_INSTRUCTIONS}
 
+WEBSITE METADATA:
+---
+Title: ${metadata.title || 'Not found'}
+Language: ${metadata.language || 'Not specified'}
+Generator: ${metadata.generator || 'Not specified'}
+Viewport: ${metadata.viewport || 'Not specified'}
+${metadata.description ? `Description: ${metadata.description}` : ''}
+${metadata.keywords ? `Keywords: ${metadata.keywords}` : ''}
+---
+
 WEBSITE CONTENT TO ANALYZE:
 ---
 ${sanitizedMarkdown}
 ---
 
-Analyze this website content and provide the LLMO audit in the specified JSON format.`;
+Analyze this website content and metadata and provide the LLMO audit in the specified JSON format.`;
 
     const result = await model.generateContent(prompt);
     const response = result.response;
