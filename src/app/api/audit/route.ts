@@ -88,12 +88,7 @@ export async function POST(request: NextRequest) {
 
 WEBSITE METADATA:
 ---
-Title: ${metadata.title || 'Not found'}
-Language: ${metadata.language || 'Not specified'}
-Generator: ${metadata.generator || 'Not specified'}
-Viewport: ${metadata.viewport || 'Not specified'}
-${metadata.description ? `Description: ${metadata.description}` : ''}
-${metadata.keywords ? `Keywords: ${metadata.keywords}` : ''}
+${JSON.stringify(metadata, null, 2)}
 ---
 
 WEBSITE CONTENT TO ANALYZE:
