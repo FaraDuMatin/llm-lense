@@ -2,7 +2,19 @@ export interface AuditSummary {
   business_name: string;
   entity_type: string;
   verified_locations: string[];
-  visibility_score: number;
+  rank?: number;
+  visibility_score?: number;
+}
+
+export interface ScrapePayload {
+  markdown: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface PreScrapeResponse {
+  success: boolean;
+  url: string;
+  scrape: ScrapePayload;
 }
 
 export interface LLMORecommendation {
@@ -19,6 +31,16 @@ export interface ImplementationCode {
   ai_friendly_description: string;
 }
 
+export interface GroundedBusiness {
+  name: string;
+  website_url?: string;
+}
+
+export interface GroundingData {
+  top50List: GroundedBusiness[];
+  rank: number;
+}
+
 export interface AuditResult {
   audit_summary: AuditSummary;
   llmo_recommendations: LLMORecommendation[];
@@ -29,4 +51,10 @@ export interface AuditResponse {
   success: boolean;
   url: string;
   audit: AuditResult;
+  grounding?: GroundingData;
+  metadata?: {
+    optimizationQuery?: string;
+    businessName?: string;
+    location?: string;
+  };
 }

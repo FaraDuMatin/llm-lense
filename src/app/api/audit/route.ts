@@ -1,48 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Firecrawl from '@mendable/firecrawl-js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
+import { fetchGroundedList } from '@/lib/grounding';
+import { computeRank } from '@/lib/ranking';
+import { buildAuditPrompt } from '@/lib/audit-prompt';
+import { scrapeWebsite } from '@/lib/scrape';
 
-const LLM_INSTRUCTIONS = `# Role
-You are a specialized LLM Optimization (LLMO) Auditor. Your goal is to make businesses "highly recommendable" to AI models using RAG (Retrieval-Augmented Generation).
-
-# Task
-Analyze the provided Markdown content of a website. Evaluate it based on:
-1. **Entity Clarity:** Can an AI clearly identify what is sold and where?
-2. **Schema Health:** Is there structured data for agents to parse?
-3. **Semantic Density:** Are there enough context-rich keywords for vector search?
-
-# Strict Constraints
-1. **Response Format:** Strictly JSON.
-2. **Location Accuracy:** Do NOT assume a business is local to a city unless a physical address or local phone number is found. If they only "ship" somewhere, label them as "E-commerce/National."
-3. **Actionability:** Suggestions must be copy-paste ready.
-
-# Expected JSON Schema
-{
-  "audit_summary": {
-    "business_name": "string",
-    "entity_type": "string",
-    "verified_locations": ["string"],
-    "visibility_score": 0-100
-  },
-  "llmo_recommendations": [
-    {
-      "area": "Technical Schema" | "On-Page Text" | "Local Authority",
-      "priority": "High" | "Medium",
-      "issue": "string",
-      "fix": "string",
-      "impact": "How this improves AI ranking"
-    }
-  ],
-  "implementation_code": {
-    "recommended_json_ld": "string",
-    "optimized_h1": "string",
-    "ai_friendly_description": "string"
-  }
-}`;
+const MAX_MARKDOWN_LENGTH = 50000;
 
 export async function POST(request: NextRequest) {
   try {
-    const { url } = await request.json();
+    const { url, scrape, mode, optimizationQuery, businessName, location } = await request.json();
 
     if (!url) {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 });
@@ -55,52 +22,97 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid URL format' }, { status: 400 });
     }
 
-    // Step 1: Scrape the website using Firecrawl
-    const firecrawl = new Firecrawl({ apiKey: process.env.FIRECRAWL_API_KEY! });
-    
-    const scrapeResult = await firecrawl.scrape(url, { 
-      formats: ['markdown'],
-    });
+    if (mode === 'prescrape') {
+      if (!process.env.FIRECRAWL_API_KEY) {
+        return NextResponse.json(
+          { error: 'FIRECRAWL_API_KEY is not configured' },
+          { status: 500 }
+        );
+      }
 
-    if (!scrapeResult || !scrapeResult.markdown) {
+      const scrapeResult = await scrapeWebsite(url, process.env.FIRECRAWL_API_KEY);
+
+      return NextResponse.json({
+        success: true,
+        url,
+        scrape: {
+          markdown: scrapeResult.sanitizedMarkdown,
+          metadata: scrapeResult.metadata,
+        },
+      });
+    }
+
+    let markdown = '';
+    let metadata: Record<string, unknown> = {};
+    let sanitizedMarkdown = '';
+
+    if (scrape && typeof scrape.markdown === 'string') {
+      markdown = scrape.markdown;
+      metadata = typeof scrape.metadata === 'object' && scrape.metadata
+        ? scrape.metadata
+        : {};
+      sanitizedMarkdown = markdown.slice(0, MAX_MARKDOWN_LENGTH);
+    } else {
+      if (!process.env.FIRECRAWL_API_KEY) {
+        return NextResponse.json(
+          { error: 'FIRECRAWL_API_KEY is not configured' },
+          { status: 500 }
+        );
+      }
+
+      // Step 1: Scrape the website using Firecrawl
+      const scrapeResult = await scrapeWebsite(url, process.env.FIRECRAWL_API_KEY);
+
+      markdown = scrapeResult.markdown;
+      metadata = scrapeResult.metadata;
+      sanitizedMarkdown = scrapeResult.sanitizedMarkdown;
+    }
+
+    if (!process.env.GOOGLE_API_KEY) {
       return NextResponse.json(
-        { error: 'Failed to scrape the website. Please check the URL and try again.' },
+        { error: 'GOOGLE_API_KEY is not configured' },
         { status: 500 }
       );
     }
 
-    const markdown = scrapeResult.markdown;
-    const metadata = scrapeResult.metadata || {};
+    if (!optimizationQuery || typeof optimizationQuery !== 'string') {
+      return NextResponse.json(
+        { error: 'optimizationQuery is required' },
+        { status: 400 }
+      );
+    }
 
-    // Sanitize: limit content length for LLM
-    const sanitizedMarkdown = markdown.slice(0, 50000);
-
-    // Step 2: Send to Gemini for LLMO analysis
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-    const model = genAI.getGenerativeModel({ 
-      model: 'gemini-2.5-flash',
-      generationConfig: {
-        responseMimeType: 'application/json',
-      }
+    const top50List = await fetchGroundedList({
+      apiKey: process.env.GOOGLE_API_KEY,
+      optimizationQuery,
+      location: typeof location === 'string' ? location : undefined,
     });
 
-    const prompt = `${LLM_INSTRUCTIONS}
+    const rank = computeRank({
+      url,
+      businessName: typeof businessName === 'string' ? businessName : undefined,
+      list: top50List,
+    });
 
-WEBSITE METADATA:
----
-${JSON.stringify(metadata, null, 2)}
----
+    // Step 2: Send to Gemini for LLMO analysis
+    const ai = new GoogleGenAI({ apiKey: process.env.GOOGLE_API_KEY });
 
-WEBSITE CONTENT TO ANALYZE:
----
-${sanitizedMarkdown}
----
+    const prompt = buildAuditPrompt({
+      markdown: sanitizedMarkdown,
+      metadata,
+      optimizationQuery,
+      businessName: typeof businessName === 'string' ? businessName : undefined,
+      location: typeof location === 'string' ? location : undefined,
+      top50List,
+      rank,
+    });
 
-Analyze this website content and metadata and provide the LLMO audit in the specified JSON format.`;
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
 
-    const result = await model.generateContent(prompt);
-    const response = result.response;
-    const text = response.text();
+    const text = response.text ?? '';
 
     // Parse the JSON response
     let auditResult;
@@ -116,10 +128,28 @@ Analyze this website content and metadata and provide the LLMO audit in the spec
       }
     }
 
+    // Tighten API response: Ensure deterministic rank is embedded
+    if (auditResult && auditResult.audit_summary) {
+      auditResult.audit_summary.rank = rank;
+      // Risk check: the “not found” path returns only recommendations (no score)
+      if (rank === 51) {
+        delete auditResult.audit_summary.visibility_score;
+      }
+    }
+
     return NextResponse.json({
       success: true,
       url,
       audit: auditResult,
+      grounding: {
+        top50List,
+        rank,
+      },
+      metadata: {
+        optimizationQuery,
+        businessName,
+        location,
+      }
     });
 
   } catch (error) {

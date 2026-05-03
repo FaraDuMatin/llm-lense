@@ -1,49 +1,47 @@
 "use client";
 
 import { useState } from "react";
-import { AuditResponse } from "@/types/audit";
+import { AuditResponse, ScrapePayload } from "@/types/audit";
+import { MetadataForm } from "@/components/MetadataForm";
 import { LoadingState } from "@/components/LoadingState";
 import { ResultsDashboard } from "@/components/ResultsDashboard";
+import { preScrapeUrl } from "@/lib/auditApi";
 
 // Main Page Component
 export default function Home() {
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
+  const [preScrapeLoading, setPreScrapeLoading] = useState(false);
+  const [preScrapeError, setPreScrapeError] = useState<string | null>(null);
+  const [scrape, setScrape] = useState<ScrapePayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AuditResponse | null>(null);
+  const [step, setStep] = useState<"url" | "metadata">("url");
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleUrlSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError(null);
     setResult(null);
+    setStep("metadata");
+    setPreScrapeLoading(true);
+    setPreScrapeError(null);
+    setScrape(null);
 
     try {
-      const response = await fetch("/api/audit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to analyze website");
-      }
-
-      setResult(data);
+      const data = await preScrapeUrl(url);
+      setScrape(data);
     } catch (err) {
-      setError(
+      setPreScrapeError(
         err instanceof Error ? err.message : "An unexpected error occurred",
       );
     } finally {
-      setLoading(false);
+      setPreScrapeLoading(false);
     }
   };
 
   // Show results if we have them
   if (result) {
-    return <ResultsDashboard result={result.audit} url={result.url} />;
+    return <ResultsDashboard response={result} />;
   }
 
   // Show loading state
@@ -51,7 +49,7 @@ export default function Home() {
     return <LoadingState />;
   }
 
-  // Show input form
+  // Show input form (URL only)
   return (
     <main className="min-h-screen flex flex-col">
       {/* Hero Section */}
@@ -76,7 +74,8 @@ export default function Home() {
           </p>
 
           {/* Input Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {step === "url" && (
+            <form onSubmit={handleUrlSubmit} className="space-y-4">
             <div className="relative">
               <input
                 type="url"
@@ -102,10 +101,23 @@ export default function Home() {
                 <p className="text-red-400 text-sm">{error}</p>
               </div>
             )}
-          </form>
+            </form>
+          )}
+
+          {step === "metadata" && (
+            <MetadataForm
+              url={url}
+              scrape={scrape}
+              preScrapeLoading={preScrapeLoading}
+              preScrapeError={preScrapeError}
+              onLoadingChange={setLoading}
+              onComplete={(data) => setResult(data)}
+            />
+          )}
 
           {/* Features */}
-          <div className="grid sm:grid-cols-3 gap-6 mt-16">
+          {step === "url" && (
+            <div className="grid sm:grid-cols-3 gap-6 mt-16">
             {[
               {
                 title: "Entity Clarity",
@@ -127,7 +139,8 @@ export default function Home() {
                 <p className="text-sm text-[#888888]">{feature.desc}</p>
               </div>
             ))}
-          </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -1,15 +1,15 @@
-import { AuditResult } from "@/types/audit";
-import { ScoreGauge } from "./ScoreGauge";
+import { AuditResponse } from "@/types/audit";
 import { RecommendationCard } from "./RecommendationCard";
 import { CodePreview } from "./CodePreview";
 
 export function ResultsDashboard({
-  result,
-  url,
+  response,
 }: {
-  result: AuditResult;
-  url: string;
+  response: AuditResponse;
 }) {
+  const { audit, url, metadata } = response;
+  const rank = audit.audit_summary.rank;
+  
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
       {/* Header */}
@@ -17,15 +17,27 @@ export function ResultsDashboard({
         <h2 className="text-3xl font-bold tracking-tighter gradient-text mb-4">
           LLMO Audit Complete
         </h2>
-        <p className="text-[#888888]">{url}</p>
+        <p className="text-[#888888] mb-2">{url}</p>
+        {metadata?.optimizationQuery && (
+          <p className="text-sm text-[#00e5ff]">
+            Intent Query: <span className="font-semibold text-white">{metadata.optimizationQuery}</span>
+          </p>
+        )}
       </div>
 
       {/* Summary Section */}
       <div className="grid md:grid-cols-3 gap-8 mb-16">
-        {/* Score */}
-        <div className="flex flex-col items-center justify-center bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-8">
-          <ScoreGauge score={result.audit_summary.visibility_score} />
-          <p className="mt-4 text-sm text-[#888888]">AI Visibility Score</p>
+        {/* Score/Rank */}
+        <div className="flex flex-col items-center justify-center bg-[#0a0a0a] border border-[#1f1f1f] rounded-xl p-8 text-center">
+          <div className="w-40 h-40 flex flex-col items-center justify-center rounded-full border-8 border-[#1f1f1f] relative">
+            <span className="text-5xl font-bold text-[#00e5ff]">
+              {rank === 51 ? "N/A" : rank}
+            </span>
+          </div>
+          <p className="mt-4 font-medium text-white">
+            {rank === 51 ? "Not Found in Top 50" : `Ranked #${rank} for Intent`}
+          </p>
+          <p className="mt-1 text-sm text-[#888888]">Grounded AI Rank</p>
         </div>
 
         {/* Business Info */}
@@ -37,20 +49,20 @@ export function ResultsDashboard({
             <div>
               <p className="text-sm text-[#888888] mb-1">Business Name</p>
               <p className="text-lg text-white">
-                {result.audit_summary.business_name}
+                {audit.audit_summary.business_name}
               </p>
             </div>
             <div>
               <p className="text-sm text-[#888888] mb-1">Entity Type</p>
               <p className="text-lg text-white">
-                {result.audit_summary.entity_type}
+                {audit.audit_summary.entity_type}
               </p>
             </div>
             <div className="sm:col-span-2">
               <p className="text-sm text-[#888888] mb-1">Verified Locations</p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {result.audit_summary.verified_locations.length > 0 ? (
-                  result.audit_summary.verified_locations.map((loc, i) => (
+                {audit.audit_summary.verified_locations.length > 0 ? (
+                  audit.audit_summary.verified_locations.map((loc, i) => (
                     <span
                       key={i}
                       className="px-3 py-1 bg-[#1f1f1f] rounded-full text-sm text-white"
@@ -78,7 +90,7 @@ export function ResultsDashboard({
           Recommendations
         </h3>
         <div className="grid gap-6">
-          {result.llmo_recommendations.map((rec, i) => (
+          {audit.llmo_recommendations.map((rec, i) => (
             <RecommendationCard key={i} recommendation={rec} />
           ))}
         </div>
@@ -95,15 +107,15 @@ export function ResultsDashboard({
         <div className="grid gap-6">
           <CodePreview
             title="Recommended JSON-LD Schema"
-            code={result.implementation_code.recommended_json_ld}
+            code={audit.implementation_code.recommended_json_ld}
           />
           <CodePreview
             title="Optimized H1 Tag"
-            code={result.implementation_code.optimized_h1}
+            code={audit.implementation_code.optimized_h1}
           />
           <CodePreview
             title="AI-Friendly Meta Description"
-            code={result.implementation_code.ai_friendly_description}
+            code={audit.implementation_code.ai_friendly_description}
           />
         </div>
       </div>
